@@ -51,3 +51,5 @@ From `frontend`, run `pnpm test`, `pnpm exec tsc --noEmit`, and `pnpm lint`. The
 Save/recovery tests verify deterministic replay, continued randomness after resuming, invalid action safety, malformed save recovery, and unavailable browser storage. Browser engine tests also check hidden card identities and reopening restrictions.
 
 For manual checks: open How to play, select and confirm a card, refresh and check the same board and step, then inspect laptop and phone layouts. Verify figure controls and the next-turn button remain available on a phone.
+
+Rule regression coverage also checks immediate defeat after W effects, Wine order with healing mirrors, full-hand card previews, Alcoholic target locking, staged Foreteller/X resolution, custom board counts and per-turn bases, pending-draw save recovery, and W overlay rendering for all four evolved figures.

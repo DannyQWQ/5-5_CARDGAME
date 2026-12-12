@@ -64,6 +64,8 @@ class EffectEngine:
         messages = [f"Opened {cell.card_type} at #{index}"]
 
         self._apply_w_pattern(player, index, messages)
+        if self.game.game_result() is not None:
+            return messages
 
         if cell.card_type == "bomb":
             amount = 2 if player.figure_id == 214 else 3 if player.figure_id == 215 else 1
@@ -198,8 +200,8 @@ class EffectEngine:
         if card.effect_type == "heal":
             messages.append(self._format_changes(self.heal(player, data["user"]), "healing"))
         elif card.effect_type == "heal_dual":
-            messages.append(self._format_changes(self.heal(player, data["user"]), "healing"))
             messages.append(self._format_changes(self.heal(opponent, data["opponent"]), "healing"))
+            messages.append(self._format_changes(self.heal(player, data["user"]), "healing"))
         elif card.effect_type == "heal_and_board_delta":
             messages.append(self._format_changes(self.heal(player, data["user"]), "healing"))
             self.game.pending_board_effects.append(card.card_id)
@@ -264,10 +266,11 @@ class EffectEngine:
         return messages
 
     def resolve_next_distribution(self):
-        distribution = dict(Board.DEFAULT_DISTRIBUTION)
+        distribution = dict(self.game.base_distribution)
         cards = [MAGIC_CARDS[card_id] for card_id in self.game.pending_board_effects]
         numerical = [c for c in cards if c.effect_type in {"board_delta", "heal_and_board_delta"}]
-        conversions = [c for c in cards if c.effect_type in {"convert_all", "convert_one"}]
+        conversions = ([c for c in cards if c.effect_type == "convert_all"]
+                       + [c for c in cards if c.effect_type == "convert_one"])
         totals = Counter()
         for card in numerical:
             totals.update({key: value for key, value in card.effect_data.items() if key in CARD_TYPES})

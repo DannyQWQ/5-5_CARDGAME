@@ -80,6 +80,35 @@ class WebGameSessionTests(unittest.TestCase):
         self.assertEqual("game_over", state["phase"])
         self.assertEqual(winner.name, state["result"])
 
+    def test_full_hand_preview_keeps_alcoholic_random_choice(self):
+        player = self.session.current_player
+        player.figure_id = 211
+        player.hand = [HandCard(1), HandCard(2), HandCard(3)]
+        self.session.game.board.cells[0] = Cell("magic", 0, 18)
+        self.session.game.rng.choice = lambda choices: 0
+        with self.assertRaises(WebGameError) as raised:
+            self.session.open_card(20)
+        self.assertEqual(18, raised.exception.details["incoming_card"]["id"])
+        self.session.game.rng.choice = lambda choices: self.fail("Alcoholic rerolled")
+        self.session.open_card(20, discard_indices=(0, 1))
+        self.assertEqual([3, 18], player.hand_ids)
+
+    def test_step_start_is_staged_without_mutating_on_invalid_mixed_choices(self):
+        player = self.session.current_player
+        other = self.session.game.get_other_player(player)
+        player.figure_id, other.figure_id = 206, 209
+        self.session._prepare_current_step()
+        before = self.session.state()
+        with self.assertRaises(WebGameError):
+            self.session.begin_step(foreteller_indices=(0, 1, 2), barrier_indices={self.session._player_id(other): 5})
+        self.assertEqual(before, self.session.state())
+        revealed = self.session.begin_step(foreteller_indices=(0, 1, 2))
+        self.assertEqual("step_start", revealed["phase"])
+        self.assertEqual("revealed", revealed["board"][0]["visibility"])
+        result = self.session.begin_step(barrier_indices={self.session._player_id(other): 0})
+        self.assertEqual("action", result["phase"])
+        self.assertTrue(result["board"][0]["barrier"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,11 +4,15 @@ export type CardKind = 'magic' | 'figure' | 'bomb' | 'frog' | 'empty' | 'unknown
 export type BoardKind = Exclude<CardKind, 'unknown'>;
 export type BoardDistribution = Record<BoardKind, number>;
 export type HandCard = { index: number; id: number; name: string; description: string; effect_type: string; effect_data: Record<string, string | number>; cursed: boolean };
-export type Figure = { id: number; name: string; description: string; used: boolean };
+export type Figure = { id: number; name: string; description: string; used: boolean; pattern: string[] | null };
 export type Player = { id: PlayerId; name: string; hp: number; max_hp: number; figure: Figure; hand: HandCard[] };
 export type BoardCell = { index: number; visibility: Visibility; barrier: boolean; kind: CardKind | null; id: number | null; name: string; description: string; effect_type?: string };
+export type GameMode = 'standard' | 'custom';
 export type GameState = {
-  phase: 'setup' | 'step_start' | 'action' | 'turn_end' | 'game_over';
+  mode: GameMode;
+  base_distribution: BoardDistribution;
+  phase: 'setup' | 'step_start' | 'action' | 'draw_discard' | 'turn_end' | 'game_over';
+  pending_open: BoardCell | null;
   turn: number;
   step: number;
   step_order: PlayerId[];
@@ -44,7 +48,7 @@ type ActionBody = Record<string, unknown>;
 const BOARD_SIZE = 25;
 const HAND_LIMIT = 3;
 const CARD_TYPES: BoardKind[] = ['bomb', 'frog', 'empty', 'magic', 'figure'];
-const DEFAULT_DISTRIBUTION: BoardDistribution = { bomb: 5, frog: 5, empty: 8, magic: 5, figure: 2 };
+export const DEFAULT_DISTRIBUTION: BoardDistribution = { bomb: 5, frog: 5, empty: 8, magic: 5, figure: 2 };
 
 function magic(id: number, name: string, description: string, effectType: string, data: EffectData = {}): MagicDefinition {
   return { id, name, description, effectType, data };
@@ -136,6 +140,9 @@ export class BrowserGameSession {
   private step = 0;
   private stepOrder: PlayerId[] = [];
   private pendingBoardEffects: number[] = [];
+  private mode: GameMode = 'standard';
+  private baseDistribution: BoardDistribution = { ...DEFAULT_DISTRIBUTION };
+  private pendingOpen: number | null = null;
   private phase: GameState['phase'] = 'setup';
   private stepStart: GameState['step_start'] = { foreteller_count: 0, barrier_player_ids: [] };
   private log: string[] = [];
@@ -148,7 +155,7 @@ export class BrowserGameSession {
 
   dispatch(path: string, body: ActionBody = {}): GameState {
     if (path === '/state') return this.state();
-    if (path === '/new-game') return this.newGame(String(body.p1_name || 'Player 1'), String(body.p2_name || 'Player 2'), typeof body.seed === 'number' ? body.seed : undefined);
+    if (path === '/new-game') return this.newGame(String(body.p1_name || 'Player 1'), String(body.p2_name || 'Player 2'), typeof body.seed === 'number' ? body.seed : undefined, body.mode, body.distribution);
     if (path === '/begin-step') return this.beginStep(numberArray(body.foreteller_indices), (body.barrier_indices ?? {}) as Record<string, number>);
     if (path === '/open') return this.openCard(body.index as number, numberArray(body.discard_indices));
     if (path === '/play-magic') return this.playMagic(body.hand_index as number, (body.choices ?? {}) as ActionBody);
@@ -161,14 +168,21 @@ export class BrowserGameSession {
     return { id, name, hp: 5, maxHp: 5, hand: [], figureId: 200, figureLockTurns: 0, usedFigureAbilities: new Set(), stepsTakenThisTurn: 0 };
   }
 
-  private newGame(p1Name = 'Player 1', p2Name = 'Player 2', seed?: number): GameState {
+  private newGame(p1Name = 'Player 1', p2Name = 'Player 2', seed?: number, mode: unknown = 'standard', distribution?: unknown): GameState {
+    if (mode !== 'standard' && mode !== 'custom') throw new GameActionError('Unknown game mode');
+    const base = mode === 'standard' ? { ...DEFAULT_DISTRIBUTION } : distribution as BoardDistribution;
+    if (!base || typeof base !== 'object' || Object.keys(base).length !== CARD_TYPES.length) throw new GameActionError('Provide all five card counts');
+    this.validateDistribution(base);
+    this.mode = mode;
+    this.baseDistribution = { ...base };
     this.random = seed === undefined ? Math.random : seededRandom(seed);
     this.players = { p1: this.createPlayer('p1', p1Name || 'Player 1'), p2: this.createPlayer('p2', p2Name || 'Player 2') };
+    this.pendingOpen = null;
     this.turn = 0;
     this.step = 0;
     this.stepOrder = [];
     this.pendingBoardEffects = [];
-    this.board = this.buildBoard(DEFAULT_DISTRIBUTION);
+    this.board = this.buildBoard(this.baseDistribution);
     this.log = ['A new game begins.'];
     this.record(this.startTurn());
     this.prepareCurrentStep();
@@ -260,32 +274,30 @@ export class BrowserGameSession {
   private beginStep(foretellerIndices: number[], barrierIndices: Record<string, number>): GameState {
     if (this.phase !== 'step_start') throw new GameActionError('the current step has already started');
     const player = this.currentPlayer();
-    const messages: string[] = [];
-    if (player.stepsTakenThisTurn === 0 && player.figureId === 206) {
-      const eligible = this.board.filter(cell => cell.visibility === 'face_down').map(cell => cell.index);
-      const required = Math.min(3, eligible.length);
-      if (foretellerIndices.length !== required) throw new GameActionError(`Foreteller must Reveal exactly ${required} cards`);
-      if (new Set(foretellerIndices).size !== foretellerIndices.length || foretellerIndices.some(index => !eligible.includes(index))) throw new GameActionError('Foreteller targets must be different Face-down cards');
+    if (this.stepStart.foreteller_count) {
+      if (Object.keys(barrierIndices).length) throw new GameActionError('Resolve Foreteller before placing X');
+      const required = this.stepStart.foreteller_count;
+      if (foretellerIndices.length !== required || new Set(foretellerIndices).size !== required || foretellerIndices.some(index => this.requireCell(index).visibility !== 'face_down')) throw new GameActionError(`Foreteller must Reveal ${required} different Face-down cards`);
       this.reveal(foretellerIndices);
-      messages.push(`${player.name}'s Foreteller Reveals ${foretellerIndices.length} cards`);
+      this.record([`${player.name}'s Foreteller Reveals ${required} cards`]);
+      this.stepStart.foreteller_count = 0;
+    } else {
+      if (foretellerIndices.length) throw new GameActionError('Foreteller has already resolved');
+      const ownerId = this.stepStart.barrier_player_ids[0];
+      if (Object.keys(barrierIndices).some(id => id !== ownerId)) throw new GameActionError('X placements must follow active-player order');
+      const index = barrierIndices[ownerId];
+      if (index !== undefined && index !== null) {
+        const cell = this.requireCell(index);
+        if (cell.visibility === 'opened' || cell.barrier) throw new GameActionError('X requires a card that is not Opened or already blocked');
+        cell.barrier = true;
+        this.record([`${this.players[ownerId].name} places X on #${index}`]);
+      }
+      this.stepStart.barrier_player_ids.shift();
     }
-    const planned: { owner: InternalPlayer; index: number }[] = [];
-    for (const owner of [player, this.other(player)]) {
-      if (owner.figureId !== 209) continue;
-      const index = barrierIndices[owner.id];
-      if (index === undefined || index === null) continue;
-      const cell = this.requireCell(index);
-      if (cell.visibility === 'opened' || cell.barrier || planned.some(item => item.index === index)) throw new GameActionError('X requires a different card that is not Opened or already blocked');
-      planned.push({ owner, index });
+    if (!this.stepStart.foreteller_count && !this.stepStart.barrier_player_ids.length) {
+      this.phase = 'action';
+      this.resolveImpossibleCurse();
     }
-    planned.forEach(({ owner, index }) => {
-      this.requireCell(index).barrier = true;
-      messages.push(`${owner.name} places X on #${index}`);
-    });
-    this.record(messages);
-    this.phase = 'action';
-    this.stepStart = { foreteller_count: 0, barrier_player_ids: [] };
-    this.resolveImpossibleCurse();
     return this.state();
   }
 
@@ -309,18 +321,22 @@ export class BrowserGameSession {
   }
 
   private openCard(requestedIndex: number, discardIndices: number[]): GameState {
-    this.requireActionPhase();
+    if (this.phase !== 'draw_discard') this.requireActionPhase();
     const player = this.currentPlayer();
     if (this.forcedMagicIndex(player) !== null) throw new GameActionError('this step is cursed; the marked Magic Card must be played');
     const choices = this.selectableIndices();
-    const chosen = player.figureId === 211 ? this.choice(choices) : requestedIndex;
+    const chosen = this.pendingOpen ?? (player.figureId === 211 ? this.choice(choices) : requestedIndex);
     if (player.figureId === 211 && !choices.length) throw new GameActionError('there are no cards Alcoholic can Open');
     if (!Number.isInteger(chosen)) throw new GameActionError('a board index is required');
     const cell = this.requireCell(chosen);
+    if (cell.barrier || cell.visibility === 'opened') throw new GameActionError('that card cannot be Opened');
     if (cell.kind === 'magic' && player.hand.length === HAND_LIMIT && discardIndices.length === 0) {
-      throw new GameActionError('Your hand is full. Choose exactly two cards to discard.', 'discard_required', { hand_indices: player.hand.map((card, index) => card.cursed ? -1 : index).filter(index => index >= 0), board_index: chosen });
+      this.pendingOpen = chosen;
+      this.phase = 'draw_discard';
+      return this.state();
     }
     this.record(this.resolveOpenCard(player, chosen, discardIndices));
+    this.pendingOpen = null;
     this.finishStep(player);
     return this.state();
   }
@@ -332,6 +348,7 @@ export class BrowserGameSession {
     const opponent = this.other(player);
     const messages = [`Opened ${cell.kind} at #${index}`];
     this.applyWPattern(player, index, messages);
+    if (this.gameResult() !== null) return messages;
     if (cell.kind === 'bomb') {
       const amount = player.figureId === 214 ? 2 : player.figureId === 215 ? 3 : 1;
       messages.push(this.formatChanges(this.damage(player, amount), 'damage'));
@@ -370,8 +387,8 @@ export class BrowserGameSession {
     const messages = [`${player.name} plays ${definition.name}`];
     if (definition.effectType === 'heal') messages.push(this.formatChanges(this.heal(player, data.user as number), 'healing'));
     else if (definition.effectType === 'heal_dual') {
-      messages.push(this.formatChanges(this.heal(player, data.user as number), 'healing'));
       messages.push(this.formatChanges(this.heal(opponent, data.opponent as number), 'healing'));
+      messages.push(this.formatChanges(this.heal(player, data.user as number), 'healing'));
     } else if (definition.effectType === 'heal_and_board_delta') {
       messages.push(this.formatChanges(this.heal(player, data.user as number), 'healing'));
       this.pendingBoardEffects.push(definition.id);
@@ -491,7 +508,7 @@ export class BrowserGameSession {
     if (new Set(indices).size !== indices.length) throw new GameActionError('Reveal targets must be different');
     const cells = indices.map(index => this.requireCell(index));
     if (cells.some(cell => cell.visibility === 'opened')) throw new GameActionError('an Opened card cannot be Revealed');
-    cells.forEach(cell => { cell.visibility = 'revealed'; cell.temporaryReveal = true; });
+    cells.forEach(cell => { if (cell.visibility === 'face_down') { cell.visibility = 'revealed'; cell.temporaryReveal = true; } });
   }
 
   private clearTemporaryReveals(): void {
@@ -620,9 +637,10 @@ export class BrowserGameSession {
   }
 
   private resolveNextDistribution(): BoardDistribution {
-    const distribution = { ...DEFAULT_DISTRIBUTION };
+    const distribution = { ...this.baseDistribution };
     const numerical = this.pendingBoardEffects.map(id => MAGIC_CARDS[id]).filter(card => ['board_delta', 'heal_and_board_delta'].includes(card.effectType));
-    const conversions = this.pendingBoardEffects.map(id => MAGIC_CARDS[id]).filter(card => ['convert_all', 'convert_one'].includes(card.effectType));
+    const effects = this.pendingBoardEffects.map(id => MAGIC_CARDS[id]);
+    const conversions = [...effects.filter(card => card.effectType === 'convert_all'), ...effects.filter(card => card.effectType === 'convert_one')];
     const totals = Object.fromEntries(CARD_TYPES.map(kind => [kind, 0])) as BoardDistribution;
     numerical.forEach(card => CARD_TYPES.forEach(kind => { if (typeof card.data[kind] === 'number') totals[kind] += card.data[kind] as number; }));
     const removals = Object.fromEntries(CARD_TYPES.map(kind => [kind, totals[kind] < 0 ? Math.min(distribution[kind], -totals[kind]) : 0])) as BoardDistribution;
@@ -668,7 +686,10 @@ export class BrowserGameSession {
     const currentId = this.currentPlayerId();
     const currentDistribution = Object.fromEntries(CARD_TYPES.map(kind => [kind, this.board.filter(cell => cell.kind === kind).length])) as BoardDistribution;
     return {
+      mode: this.mode,
+      base_distribution: { ...this.baseDistribution },
       phase: this.phase,
+      pending_open: this.pendingOpen === null ? null : this.serializeCell({ ...this.board[this.pendingOpen], visibility: 'revealed' }),
       turn: this.turn,
       step: this.step,
       step_order: [...this.stepOrder],
@@ -684,7 +705,7 @@ export class BrowserGameSession {
           name: player.name,
           hp: player.hp,
           max_hp: player.maxHp,
-          figure: { id: figure.id, name: figure.name, description: figure.description, used: player.usedFigureAbilities.has(figure.id) },
+          figure: { id: figure.id, name: figure.name, description: figure.description, used: player.usedFigureAbilities.has(figure.id), pattern: figure.pattern ? [...figure.pattern] : null },
           hand: player.hand.map((card, index) => ({ index, id: card.id, name: MAGIC_CARDS[card.id].name, description: MAGIC_CARDS[card.id].description, effect_type: MAGIC_CARDS[card.id].effectType, effect_data: { ...MAGIC_CARDS[card.id].data }, cursed: card.cursed })),
         };
       }),

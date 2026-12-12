@@ -44,3 +44,34 @@ test('blocked storage does not prevent gameplay', () => {
   assert.equal(session.dispatch('/state').board.length, 25);
   assert.match(session.saveWarning, /Saving unavailable/);
 });
+
+test('custom match resumes with its mode and original base distribution', () => {
+  storage();
+  const session = new SavedGameSession();
+  const state = session.dispatch('/new-game', { seed: 12, mode: 'custom', distribution: { bomb: 0, frog: 0, empty: 0, magic: 25, figure: 0 } });
+  assert.deepEqual(new SavedGameSession().dispatch('/state'), state);
+});
+
+test('pending full-hand draw and its random sequence survive refresh', () => {
+  storage();
+  const session = new SavedGameSession();
+  let state = session.dispatch('/new-game', { seed: 12, mode: 'custom', distribution: { bomb: 0, frog: 0, empty: 0, magic: 25, figure: 0 } });
+  for (let index = 0; index < 7; index++) {
+    if (state.phase === 'turn_end') state = session.dispatch('/continue-turn');
+    state = session.dispatch('/open', { index: state.selectable_indices[0] });
+    if (state.phase === 'draw_discard') break;
+  }
+  assert.equal(state.phase, 'draw_discard');
+  const restored = new SavedGameSession();
+  assert.deepEqual(restored.dispatch('/state'), state);
+  const action = { index: state.pending_open!.index, discard_indices: [0, 1] };
+  assert.deepEqual(restored.dispatch('/open', action), session.dispatch('/open', action));
+});
+
+test('unstarted setup does not create a saved match', () => {
+  const data = storage();
+  const session = new SavedGameSession();
+  session.dispatch('/state');
+  assert.equal(session.hasSavedMatch, false);
+  assert.equal(data.size, 0);
+});

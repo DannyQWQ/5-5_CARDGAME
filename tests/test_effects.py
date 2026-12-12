@@ -146,6 +146,35 @@ class EffectTests(unittest.TestCase):
         self.assertEqual(3, self.game.p1.hp)
         self.assertEqual(3, self.game.p2.hp)
 
+    def test_lethal_w_pattern_stops_later_bomb_damage(self):
+        self.game.p1.figure_id = 203
+        self.game.p1.hp = self.game.p2.hp = 0.5
+        self.game.board.cells[0] = Cell("bomb", 0)
+        self.game.open_card(self.game.p1, 0)
+        self.assertEqual("A", self.game.game_result())
+        self.assertEqual((1, 0), (self.game.p1.hp, self.game.p2.hp))
+
+    def test_wine_heals_opponent_before_self_with_abusive_lover(self):
+        self.game.p1.figure_id = 213
+        self.game.p1.hp, self.game.p2.hp = 4, 3
+        self.game.p1.hand = [HandCard(3)]
+        self.game.play_magic(self.game.p1, 0)
+        self.assertEqual((5, 4), (self.game.p1.hp, self.game.p2.hp))
+
+    def test_whole_conversions_precede_single_card_conversions(self):
+        self.game.pending_board_effects = [24] * 6 + [13]
+        result = self.game.resolve_next_distribution()
+        self.assertEqual((11, 7), (result["bomb"], result["frog"]))
+
+    def test_custom_distribution_is_the_base_for_each_turn(self):
+        base = {"bomb": 0, "frog": 2, "empty": 3, "magic": 18, "figure": 2}
+        game = Game(rng=random.Random(2), distribution=base)
+        game.start_turn()
+        game.pending_board_effects = [9]
+        game.start_turn()
+        self.assertEqual(20, game.board.distribution["magic"])
+        self.assertEqual(base, game.resolve_next_distribution())
+
 
 if __name__ == "__main__":
     unittest.main()

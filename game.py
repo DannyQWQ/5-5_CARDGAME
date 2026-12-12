@@ -11,11 +11,12 @@ from player import Player
 class Game:
     STEPS_PER_PLAYER = 3
 
-    def __init__(self, p1_name="Player 1", p2_name="Player 2", *, rng=None):
+    def __init__(self, p1_name="Player 1", p2_name="Player 2", *, rng=None, distribution=None):
         self.rng = rng or random.Random()
         self.p1 = Player(p1_name)
         self.p2 = Player(p2_name)
-        self.board = Board(rng=self.rng)
+        self.base_distribution = dict(Board.DEFAULT_DISTRIBUTION if distribution is None else distribution)
+        self.board = Board(self.base_distribution, rng=self.rng)
         self.effects = EffectEngine(self)
         self.turn_number = 0
         self.current_step = 0
@@ -58,12 +59,12 @@ class Game:
             self.steps_order = []
         return messages
 
-    def begin_step(self, player, *, foreteller_indices=(), barrier_indices=None):
+    def begin_step(self, player, *, foreteller_indices=(), barrier_indices=None, resolve_foreteller=True, barrier_owners=None):
         """Resolve automatic step-start effects before the main/forced action."""
         if player not in self.players:
             raise ValueError("player does not belong to this game")
         messages = []
-        if player.steps_taken_this_turn == 0 and player.figure_id == 206:
+        if resolve_foreteller and player.steps_taken_this_turn == 0 and player.figure_id == 206:
             eligible = [
                 c.cell_id for c in self.board.cells
                 if c.visibility is Visibility.FACE_DOWN
@@ -77,7 +78,7 @@ class Game:
 
         barriers = barrier_indices or {}
         planned_barriers = []
-        for owner in (player, self.get_other_player(player)):
+        for owner in ((player, self.get_other_player(player)) if barrier_owners is None else barrier_owners):
             if owner.figure_id != 209:
                 continue
             index = barriers.get(owner)
@@ -87,7 +88,7 @@ class Game:
                     raise ValueError("X requires a different card that is not Opened or already blocked")
                 planned_barriers.append((owner, index))
 
-        if player.steps_taken_this_turn == 0 and player.figure_id == 206:
+        if resolve_foreteller and player.steps_taken_this_turn == 0 and player.figure_id == 206:
             self.board.reveal(foreteller_indices)
             messages.append(f"{player.name}'s Foreteller Reveals {len(tuple(foreteller_indices))} cards")
         for owner, index in planned_barriers:

@@ -34,11 +34,23 @@ class TerminalGame:
         while True:
             try:
                 foreteller = self._choose_foreteller(player)
-                barriers = self._choose_barriers(player)
-                self._print_messages(self.game.begin_step(player, foreteller_indices=foreteller, barrier_indices=barriers))
+                self._print_messages(self.game.begin_step(player, foreteller_indices=foreteller, barrier_owners=()))
                 break
             except (IndexError, ValueError) as error:
-                print(f"Invalid step-start choice: {error}")
+                print(f"Invalid Foreteller choice: {error}")
+        self.show_state()
+        for owner in (player, self.game.get_other_player(player)):
+            if owner.figure_id != 209:
+                continue
+            while True:
+                try:
+                    raw = input(f"{owner.name}: place X index, or Enter to skip: ").strip()
+                    index = None if not raw else int(raw)
+                    self._print_messages(self.game.begin_step(player, barrier_indices={owner: index}, resolve_foreteller=False, barrier_owners=(owner,)))
+                    self.show_state()
+                    break
+                except (IndexError, ValueError) as error:
+                    print(f"Invalid X placement: {error}")
         forced_index = self.game.forced_magic_index(player)
         if forced_index is not None:
             card = MAGIC_CARDS[player.hand[forced_index].card_id]
@@ -95,7 +107,13 @@ class TerminalGame:
         if cell.card_type == "magic" and len(player.hand) == player.HAND_LIMIT:
             print(f"Revealed Magic: {MAGIC_CARDS[cell.card_id].name}")
             self._show_hand(player)
-            discards = self._read_indices("Choose exactly 2 hand indices to discard: ")
+            while True:
+                try:
+                    discards = self._read_indices("Choose exactly 2 hand indices to discard: ")
+                    self.game.effects._validate_full_hand_discard(player, discards)
+                    break
+                except (IndexError, ValueError) as error:
+                    print(f"Invalid discards: {error}")
         self._print_messages(self.game.open_card(player, index, discard_indices=discards))
 
     def _choose_hand_card(self, player):

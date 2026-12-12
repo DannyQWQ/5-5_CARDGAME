@@ -12,9 +12,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Use **How to play** on the table for a quick introduction. Select cards to inspect them, then confirm the action in Card Details. Both hands are public.
+Before a new match, choose **Standard** or **Custom board**. Custom counts must be whole numbers totaling 25 and become the base for every turn; next-turn Magic effects apply on top for that turn only. Use **How to play** on the table for a quick introduction. Select cards to inspect them, then confirm the action in Card Details. Both hands are public.
 
-Matches save automatically on this device. Refreshing restores the last successful action. A confirmed Reset starts a new match and replaces that save. Saves use browser storage, so private browsing, storage restrictions, or clearing site data can prevent recovery. Different tabs share the latest saved match; keep one active match per browser profile. Future rules changes may invalidate old saves.
+Matches save automatically on this device. Refreshing restores the last successful action. A confirmed Reset starts a new match and replaces that save. Saves use browser storage, so private browsing, storage restrictions, or clearing site data can prevent recovery. Different tabs share the latest saved match; keep one active match per browser profile. The rule fixes use a new save format; older matches display a warning and require a new match rather than replaying under different rules.
 
 ## Checks
 

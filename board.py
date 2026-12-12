@@ -98,8 +98,9 @@ class Board:
         if any(cell.visibility is Visibility.OPENED for cell in cells):
             raise ValueError("an Opened card cannot be Revealed")
         for cell in cells:
-            cell.visibility = Visibility.REVEALED
-            cell.temporary_reveal = temporary
+            if cell.visibility is Visibility.FACE_DOWN:
+                cell.visibility = Visibility.REVEALED
+                cell.temporary_reveal = temporary
         return tuple(cells)
 
     def reveal_all_magic(self):

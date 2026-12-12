@@ -97,6 +97,13 @@ After the sixth step, keep the final board and action result visible. The player
 - `Magic`: 5
 - `Figure`: 2
 
+### Game Modes
+- Before starting a new match, choose **Standard** or **Custom board**.
+- Standard uses the default distribution above.
+- Custom specifies a non-negative whole-number count for all five card types. The counts must total exactly 25.
+- The selected distribution is the base for every turn of that match. Next-turn Magic effects modify this base for the next board only; they do not permanently change the selected mode.
+- Opening the new-match setup does not replace an existing saved match until the player starts the new match.
+
 ### Card Types
 - **Bomb**: Deducts 1 HP from the player who opens it.
 - **Frog**: No immediate effect (base rule).
@@ -123,6 +130,7 @@ Every board card is in exactly one of these states:
 - If a player opens a Magic Card while already holding 3 cards, they **must discard any 2 cards from their hand**, then take the newly revealed Magic Card.
 - The player sees the identity of the newly revealed Magic Card before choosing which 2 cards to discard.
 - This replacement is mandatory; the player cannot discard the newly revealed card instead.
+- Keep the selected board card fixed while waiting for discards, including an Alcoholic's random selection. Invalid discard choices or refreshing the browser must not reroll it.
 
 ### Shuffle
 - `Shuffle!` uses the current 25 cards; it does not generate a new board.
@@ -134,7 +142,7 @@ Every board card is in exactly one of these states:
 ### Special Rules
 - **Modifications**: Cards with `(type) ± (amount) next turn` modify the distribution of the *next* turn's board only.
 - **Determinism**: Magic and Figure cards are assigned to specific cells when the board is generated, not randomized upon opening.
-- **W-Patterns**: When the active player Opens a card, check only that player's current figure pattern. The opponent's figure pattern does not react to the active player's action. Reveal never triggers a W-pattern.
+- **W-Patterns**: Show the active player's W positions as a 5×5 overlay on the board, with a distinct used-this-turn indicator. This overlay never reveals hidden card identities. When the active player Opens a card, check only that player's current figure pattern. The opponent's figure pattern does not react to the active player's action. Reveal never triggers a W-pattern.
 
 ### Resolving Next-Turn Board Modifications
 When multiple effects modify the next board, resolve them in this order:
@@ -166,7 +174,7 @@ Example: if `Peace!` gives `Bomb -2, Empty +2` and `THE NUKE` changes all Empty 
 
 1.  **bubble tea**: `Self: +1 HP`
 2.  **sanshoku dango**: `Self: +3 HP`
-3.  **wine**: `Opponent: +1 HP`, `Self: +2 HP`
+3.  **wine**: First `Opponent: +1 HP`, then `Self: +2 HP`. Resolve actual-healing mirroring separately for each part, in that order.
 4.  **beep**: `Next turn: Bomb +1, Empty -1`
 5.  **beep boom**: `Next turn: Bomb +2, Empty -2`
 6.  **let's be nice**: `Next turn: Bomb -1, Empty +1`

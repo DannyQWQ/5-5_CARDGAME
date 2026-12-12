@@ -39,6 +39,7 @@ class WebGameSession:
     def new_game(self, p1_name="Player 1", p2_name="Player 2", *, seed=None):
         rng = random.Random(seed)
         self.game = Game(p1_name or "Player 1", p2_name or "Player 2", rng=rng)
+        self._pending_open = None
         self.log = ["A new game begins."]
         self._record(self.game.start_turn())
         self._prepare_current_step()
@@ -101,18 +102,27 @@ class WebGameSession:
             raise WebGameError("the current step has already started")
         player = self.current_player
         indices = tuple(foreteller_indices)
-        barriers = {
-            self._player_by_id(owner_id): index
-            for owner_id, index in (barrier_indices or {}).items()
-            if index is not None
-        }
+        choices = barrier_indices or {}
         try:
-            self._record(self.game.begin_step(player, foreteller_indices=indices, barrier_indices=barriers))
+            if self.step_start.foreteller_count:
+                if choices:
+                    raise ValueError("Resolve Foreteller before placing X")
+                self._record(self.game.begin_step(player, foreteller_indices=indices, barrier_owners=()))
+                self.step_start.foreteller_count = 0
+            else:
+                if indices:
+                    raise ValueError("Foreteller has already resolved")
+                owner_id = self.step_start.barrier_player_ids[0]
+                if any(key != owner_id for key in choices):
+                    raise ValueError("X placements must follow active-player order")
+                owner = self._player_by_id(owner_id)
+                self._record(self.game.begin_step(player, barrier_indices={owner: choices.get(owner_id)}, resolve_foreteller=False, barrier_owners=(owner,)))
+                self.step_start.barrier_player_ids = self.step_start.barrier_player_ids[1:]
         except (IndexError, ValueError) as error:
             raise WebGameError(str(error)) from error
-        self.phase = "action"
-        self.step_start = StepStartRequirement()
-        self._resolve_impossible_curse()
+        if not self.step_start.foreteller_count and not self.step_start.barrier_player_ids:
+            self.phase = "action"
+            self._resolve_impossible_curse()
         return self.state()
 
     def open_card(self, index, *, discard_indices=()):
@@ -122,25 +132,30 @@ class WebGameSession:
         if forced_index is not None:
             raise WebGameError("this step is cursed; the marked Magic Card must be played")
         try:
-            chosen = self.game.choose_open_index(player, index)
+            chosen = self._pending_open if self._pending_open is not None else self.game.choose_open_index(player, index)
             cell = self.game.board._require_cell(chosen)
             if cell.card_type == "magic" and len(player.hand) == player.HAND_LIMIT and not discard_indices:
+                self._pending_open = chosen
+                incoming = MAGIC_CARDS[cell.card_id]
                 legal = [i for i, card in enumerate(player.hand) if not card.cursed]
                 raise WebGameError(
                     "Your hand is full. Choose exactly two cards to discard.",
                     code="discard_required",
-                    details={"hand_indices": legal, "board_index": chosen},
+                    details={"hand_indices": legal, "board_index": chosen, "incoming_card": {"id": incoming.card_id, "name": incoming.name, "description": incoming.description}},
                 )
             self._record(self.game.open_card(player, chosen, discard_indices=tuple(discard_indices)))
         except WebGameError:
             raise
         except (IndexError, ValueError) as error:
             raise WebGameError(str(error)) from error
+        self._pending_open = None
         self._finish_step(player)
         return self.state()
 
     def play_magic(self, hand_index, choices=None):
         self._require_action_phase()
+        if self._pending_open is not None:
+            raise WebGameError("Finish the pending draw before playing Magic")
         player = self.current_player
         forced_index = self.game.forced_magic_index(player)
         forced = forced_index is not None
@@ -157,6 +172,8 @@ class WebGameSession:
         return self.state()
 
     def activate_figure(self):
+        if self._pending_open is not None:
+            raise WebGameError("Finish the pending draw before using a figure")
         self._require_action_phase()
         player = self.current_player
         if self.game.forced_magic_index(player) is not None:
