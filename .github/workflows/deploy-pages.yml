@@ -51,6 +51,21 @@ jobs:
         working-directory: frontend
         run: pnpm install --frozen-lockfile
 
+      - name: Check frontend
+        working-directory: frontend
+        run: |
+          pnpm test
+          pnpm exec tsc --noEmit
+          pnpm lint
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check reference rules
+        run: python -m unittest discover -s tests -v
+
       - name: Build static site
         working-directory: frontend
         env:

@@ -43,3 +43,11 @@ game = Game("Alice", "Bob", rng=random.Random(42))
 ```
 
 Using the same seed produces the same initial board and step shuffle, which makes bugs reproducible.
+
+## Browser game
+
+From `frontend`, run `pnpm test`, `pnpm exec tsc --noEmit`, and `pnpm lint`. The TypeScript test runner is installed with the project; native Node TypeScript support is not required.
+
+Save/recovery tests verify deterministic replay, continued randomness after resuming, invalid action safety, malformed save recovery, and unavailable browser storage. Browser engine tests also check hidden card identities and reopening restrictions.
+
+For manual checks: open How to play, select and confirm a card, refresh and check the same board and step, then inspect laptop and phone layouts. Verify figure controls and the next-turn button remain available on a phone.

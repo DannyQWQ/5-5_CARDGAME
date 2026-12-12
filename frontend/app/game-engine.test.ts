@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { BrowserGameSession, GameActionError } from './game-engine.ts';
+import { BrowserGameSession, GameActionError } from './game-engine';
 
 test('a new browser game has a complete board and turn', () => {
   const session = new BrowserGameSession();
@@ -37,4 +37,28 @@ test('invalid actions return structured errors without an HTTP server', () => {
   const session = new BrowserGameSession();
   assert.throws(() => session.dispatch('/open', { index: 99 }), GameActionError);
   assert.throws(() => session.dispatch('/missing'), (problem: unknown) => problem instanceof GameActionError && problem.code === 'not_found');
+});
+
+test('face-down state never exposes the assigned card identity', () => {
+  const state = new BrowserGameSession().dispatch('/new-game', { seed: 12 });
+  for (const card of state.board) {
+    assert.equal(card.visibility, 'face_down');
+    assert.equal(card.kind, null);
+    assert.equal(card.id, null);
+  }
+});
+
+test('invalid opening leaves game state unchanged', () => {
+  const session = new BrowserGameSession();
+  const before = session.dispatch('/new-game', { seed: 12 });
+  assert.throws(() => session.dispatch('/open', { index: -1 }));
+  assert.deepEqual(session.dispatch('/state'), before);
+});
+
+test('reopening a resolved card does not consume a step', () => {
+  const session = new BrowserGameSession();
+  session.dispatch('/new-game', { seed: 55 });
+  const before = session.dispatch('/open', { index: 0 });
+  assert.throws(() => session.dispatch('/open', { index: 0 }));
+  assert.deepEqual(session.dispatch('/state'), before);
 });
